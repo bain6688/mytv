@@ -105,13 +105,13 @@ private fun LeanbackSettingsCategoryItemPreview() {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             LeanbackSettingsCategoryItem(
-                icon = LeanbackSettingsCategories.ABOUT.icon,
-                title = LeanbackSettingsCategories.ABOUT.title,
+                icon = LeanbackSettingsCategories.APP.icon,
+                title = LeanbackSettingsCategories.APP.title,
             )
 
             LeanbackSettingsCategoryItem(
-                icon = LeanbackSettingsCategories.ABOUT.icon,
-                title = LeanbackSettingsCategories.ABOUT.title,
+                icon = LeanbackSettingsCategories.APP.icon,
+                title = LeanbackSettingsCategories.APP.title,
                 isSelectedProvider = { true },
             )
         }
