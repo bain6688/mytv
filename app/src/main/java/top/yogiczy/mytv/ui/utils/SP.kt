@@ -329,7 +329,13 @@ object SP {
         FOUR_THREE(2),
 
         /** 自动拉伸 */
-        AUTO(3);
+        AUTO(3),
+
+        /** 填充 */
+        FILL(4),
+
+        /** 2.35:1 */
+        TWO_THREE_FIVE(5);
 
         companion object {
             fun fromValue(value: Int): VideoPlayerAspectRatio {
