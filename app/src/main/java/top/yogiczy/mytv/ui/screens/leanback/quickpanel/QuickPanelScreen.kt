@@ -41,6 +41,9 @@ import top.yogiczy.mytv.ui.theme.LeanbackTheme
 import top.yogiczy.mytv.ui.utils.handleLeanbackKeyEvents
 import top.yogiczy.mytv.ui.utils.handleLeanbackUserAction
 
+private const val ASPECT_RATIO_FILL = -1f
+private const val ASPECT_RATIO_235 = 2.35f
+
 @Composable
 fun LeanbackQuickPanelScreen(
     modifier: Modifier = Modifier,
@@ -195,21 +198,27 @@ private fun LeanbackQuickPanelActionVideoAspectRatio(
     val configuration = LocalConfiguration.current
     val screenAspectRatio =
         configuration.screenWidthDp.toFloat() / configuration.screenHeightDp.toFloat()
+    val currentRatio = videoPlayerAspectRatioProvider()
+
     LeanbackQuickPanelButton(
         titleProvider = {
-            "画面比例 " + when (videoPlayerAspectRatioProvider()) {
+            "画面比例 " + when (currentRatio) {
                 16f / 9f -> "16:9"
                 4f / 3f -> "4:3"
                 screenAspectRatio -> "自动拉伸"
+                ASPECT_RATIO_235 -> "2.35:1"
+                ASPECT_RATIO_FILL -> "填充"
                 else -> "原始"
             }
         },
         onSelect = {
             onChangeVideoPlayerAspectRatio(
-                when (videoPlayerAspectRatioProvider()) {
+                when (currentRatio) {
                     16f / 9f -> 4f / 3f
                     4f / 3f -> screenAspectRatio
-                    screenAspectRatio -> 16f / 9f
+                    screenAspectRatio -> ASPECT_RATIO_235
+                    ASPECT_RATIO_235 -> ASPECT_RATIO_FILL
+                    ASPECT_RATIO_FILL -> 16f / 9f
                     else -> 16f / 9f
                 }
             )
