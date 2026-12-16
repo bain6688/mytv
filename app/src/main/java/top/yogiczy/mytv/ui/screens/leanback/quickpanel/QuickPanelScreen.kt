@@ -15,6 +15,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +41,7 @@ import top.yogiczy.mytv.ui.screens.leanback.video.player.LeanbackVideoPlayer
 import top.yogiczy.mytv.ui.theme.LeanbackTheme
 import top.yogiczy.mytv.ui.utils.handleLeanbackKeyEvents
 import top.yogiczy.mytv.ui.utils.handleLeanbackUserAction
+import kotlin.math.abs
 
 private const val ASPECT_RATIO_FILL = -1f
 private const val ASPECT_RATIO_235 = 2.35f
@@ -123,7 +125,10 @@ fun LeanbackQuickPanelScreen(
 
                     LeanbackQuickPanelActionVideoAspectRatio(
                         videoPlayerAspectRatioProvider = videoPlayerAspectRatioProvider,
-                        onChangeVideoPlayerAspectRatio = onChangeVideoPlayerAspectRatio,
+                        onChangeVideoPlayerAspectRatio = {
+                            autoCloseState.active()
+                            onChangeVideoPlayerAspectRatio(it)
+                        },
                     )
 
                     LeanbackQuickPanelButton(
@@ -144,9 +149,10 @@ private fun LeanbackQuickPanelButton(
 ) {
     val focusRequester = remember { FocusRequester() }
     var isFocused by remember { mutableStateOf(false) }
+    val currentOnSelect by rememberUpdatedState(onSelect)
 
     androidx.tv.material3.Button(
-        onClick = { },
+        onClick = { currentOnSelect() },
         shape = ButtonDefaults.shape(
             shape = MaterialTheme.shapes.small,
         ),
@@ -157,7 +163,7 @@ private fun LeanbackQuickPanelButton(
             }
             .handleLeanbackKeyEvents(
                 onSelect = {
-                    if (isFocused) onSelect()
+                    if (isFocused) currentOnSelect()
                     else focusRequester.requestFocus()
                 },
             ),
@@ -198,27 +204,30 @@ private fun LeanbackQuickPanelActionVideoAspectRatio(
     val configuration = LocalConfiguration.current
     val screenAspectRatio =
         configuration.screenWidthDp.toFloat() / configuration.screenHeightDp.toFloat()
-    val currentRatio = videoPlayerAspectRatioProvider()
+
+    fun Float.approxEquals(other: Float) = abs(this - other) < 0.01f
 
     LeanbackQuickPanelButton(
         titleProvider = {
-            "画面比例 " + when (currentRatio) {
-                16f / 9f -> "16:9"
-                4f / 3f -> "4:3"
-                screenAspectRatio -> "自动拉伸"
-                ASPECT_RATIO_235 -> "2.35:1"
-                ASPECT_RATIO_FILL -> "填充"
+            val currentRatio = videoPlayerAspectRatioProvider()
+            "画面比例 " + when {
+                currentRatio.approxEquals(ASPECT_RATIO_FILL) -> "填充"
+                currentRatio.approxEquals(16f / 9f) -> "16:9"
+                currentRatio.approxEquals(4f / 3f) -> "4:3"
+                currentRatio.approxEquals(screenAspectRatio) -> "自动拉伸"
+                currentRatio.approxEquals(ASPECT_RATIO_235) -> "2.35:1"
                 else -> "原始"
             }
         },
         onSelect = {
+            val currentRatio = videoPlayerAspectRatioProvider()
             onChangeVideoPlayerAspectRatio(
-                when (currentRatio) {
-                    16f / 9f -> 4f / 3f
-                    4f / 3f -> screenAspectRatio
-                    screenAspectRatio -> ASPECT_RATIO_235
-                    ASPECT_RATIO_235 -> ASPECT_RATIO_FILL
-                    ASPECT_RATIO_FILL -> 16f / 9f
+                when {
+                    currentRatio.approxEquals(16f / 9f) -> 4f / 3f
+                    currentRatio.approxEquals(4f / 3f) -> screenAspectRatio
+                    currentRatio.approxEquals(screenAspectRatio) -> ASPECT_RATIO_235
+                    currentRatio.approxEquals(ASPECT_RATIO_235) -> ASPECT_RATIO_FILL
+                    currentRatio.approxEquals(ASPECT_RATIO_FILL) -> 16f / 9f
                     else -> 16f / 9f
                 }
             )
