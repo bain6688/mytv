@@ -9,8 +9,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import top.yogiczy.mytv.data.entities.Iptv
 import top.yogiczy.mytv.data.entities.IptvGroupList
 import top.yogiczy.mytv.data.entities.IptvGroupList.Companion.iptvIdx
@@ -20,11 +26,13 @@ import top.yogiczy.mytv.ui.screens.leanback.video.LeanbackVideoPlayerState
 import top.yogiczy.mytv.ui.screens.leanback.video.rememberLeanbackVideoPlayerState
 import top.yogiczy.mytv.ui.utils.SP
 import top.yogiczy.mytv.utils.Loggable
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlin.math.max
 
 @Stable
 class LeanbackMainContentState(
-    coroutineScope: CoroutineScope,
+    private val coroutineScope: CoroutineScope,
     private val videoPlayerState: LeanbackVideoPlayerState,
     private val iptvGroupList: IptvGroupList,
 ) : Loggable() {
@@ -62,10 +70,15 @@ class LeanbackMainContentState(
             _isQuickPanelVisible = value
         }
 
+    private var probeJob: Job? = null
+
     init {
-        changeCurrentIptv(iptvGroupList.iptvList.getOrElse(SP.iptvLastIptvIdx) {
-            iptvGroupList.firstOrNull()?.iptvList?.firstOrNull() ?: Iptv()
-        })
+        changeCurrentIptv(
+            iptvGroupList.iptvList.getOrElse(SP.iptvLastIptvIdx) {
+                iptvGroupList.firstOrNull()?.iptvList?.firstOrNull() ?: Iptv()
+            },
+            enableFastProbe = false,
+        )
 
         videoPlayerState.onReady {
             coroutineScope.launch {
@@ -78,20 +91,24 @@ class LeanbackMainContentState(
             }
 
             // 记忆可播放的域名
-            SP.iptvPlayableHostList += getUrlHost(_currentIptv.urlList[_currentIptvUrlIdx])
+            if (_currentIptv.urlList.isNotEmpty()) {
+                SP.iptvPlayableHostList += getUrlHost(_currentIptv.urlList[_currentIptvUrlIdx])
+            }
         }
 
         videoPlayerState.onError {
             if (_currentIptvUrlIdx < _currentIptv.urlList.size - 1) {
-                changeCurrentIptv(_currentIptv, _currentIptvUrlIdx + 1)
+                changeCurrentIptv(_currentIptv, _currentIptvUrlIdx + 1, enableFastProbe = false)
             }
 
             // 从记忆中删除不可播放的域名
-            SP.iptvPlayableHostList -= getUrlHost(_currentIptv.urlList[_currentIptvUrlIdx])
+            if (_currentIptv.urlList.isNotEmpty()) {
+                SP.iptvPlayableHostList -= getUrlHost(_currentIptv.urlList[_currentIptvUrlIdx])
+            }
         }
 
         videoPlayerState.onCutoff {
-            changeCurrentIptv(_currentIptv, _currentIptvUrlIdx)
+            changeCurrentIptv(_currentIptv, _currentIptvUrlIdx, enableFastProbe = false)
         }
     }
 
@@ -109,12 +126,18 @@ class LeanbackMainContentState(
         }
     }
 
-    fun changeCurrentIptv(iptv: Iptv, urlIdx: Int? = null) {
+    fun changeCurrentIptv(
+        iptv: Iptv,
+        urlIdx: Int? = null,
+        enableFastProbe: Boolean = true,
+    ) {
         _isPanelVisible = false
 
         if (iptv == _currentIptv && urlIdx == null) return
 
-        if (iptv == _currentIptv && urlIdx != _currentIptvUrlIdx) {
+        probeJob?.cancel()
+
+        if (iptv == _currentIptv && urlIdx != null && urlIdx != _currentIptvUrlIdx) {
             SP.iptvPlayableHostList -= getUrlHost(_currentIptv.urlList[_currentIptvUrlIdx])
         }
 
@@ -123,19 +146,83 @@ class LeanbackMainContentState(
         _currentIptv = iptv
         SP.iptvLastIptvIdx = iptvGroupList.iptvIdx(_currentIptv)
 
-        _currentIptvUrlIdx = if (urlIdx == null) {
-            // 优先从记忆中选择可播放的域名
-            max(0, _currentIptv.urlList.indexOfFirst {
-                SP.iptvPlayableHostList.contains(getUrlHost(it))
-            })
+        if (iptv.urlList.isEmpty()) return
+
+        val initialIdx = if (urlIdx == null) {
+            max(
+                0,
+                _currentIptv.urlList.indexOfFirst {
+                    SP.iptvPlayableHostList.contains(getUrlHost(it))
+                },
+            )
         } else {
             (urlIdx + _currentIptv.urlList.size) % _currentIptv.urlList.size
         }
 
+        playUrlAtIndex(iptv, initialIdx)
+
+        if (urlIdx == null && enableFastProbe && iptv.urlList.size > 1) {
+            probeJob = coroutineScope.launch {
+                val fastestIdx = findFastestUrlIndex(iptv.urlList, timeoutMs = 1200L)
+                if (fastestIdx != null && fastestIdx != _currentIptvUrlIdx && _currentIptv == iptv) {
+                    log.d("并发测速选出最快线路: ${fastestIdx + 1}/${iptv.urlList.size}")
+                    playUrlAtIndex(iptv, fastestIdx)
+                }
+            }
+        }
+    }
+
+    private fun playUrlAtIndex(iptv: Iptv, idx: Int) {
+        _currentIptvUrlIdx = idx
         val url = iptv.urlList[_currentIptvUrlIdx]
         log.d("播放${iptv.name}（${_currentIptvUrlIdx + 1}/${_currentIptv.urlList.size}）: $url")
-
         videoPlayerState.prepare(url)
+    }
+
+    private suspend fun findFastestUrlIndex(urls: List<String>, timeoutMs: Long): Int? {
+        return withTimeoutOrNull(timeoutMs) {
+            withContext(Dispatchers.IO) {
+                val deferreds = urls.mapIndexed { index, rawUrl ->
+                    async {
+                        if (isUrlReachable(rawUrl, connectTimeoutMs = 900)) index else null
+                    }
+                }
+                try {
+                    select {
+                        deferreds.forEach { deferred ->
+                            deferred.onAwait { winnerIdx ->
+                                if (winnerIdx != null) winnerIdx else select<Int?> {
+                                    deferreds.filter { it != deferred && !it.isCompleted }.forEach { other ->
+                                        other.onAwait { it }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } finally {
+                    deferreds.forEach { it.cancel() }
+                }
+            }
+        }
+    }
+
+    private fun isUrlReachable(rawUrl: String, connectTimeoutMs: Int): Boolean {
+        if (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://")) return false
+        return try {
+            val connection = (URL(rawUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = connectTimeoutMs
+                readTimeout = connectTimeoutMs
+                instanceFollowRedirects = true
+                setRequestProperty("Range", "bytes=0-1023")
+            }
+            connection.connect()
+            val code = connection.responseCode
+            connection.disconnect()
+            code in 200..299 || code == 206 || code == 301 || code == 302
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun changeCurrentIptvToPrev() {
