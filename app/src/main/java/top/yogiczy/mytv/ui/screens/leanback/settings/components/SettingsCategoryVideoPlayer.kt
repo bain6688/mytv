@@ -34,6 +34,8 @@ fun LeanbackSettingsCategoryVideoPlayer(
                     SP.VideoPlayerAspectRatio.SIXTEEN_NINE -> "16:9"
                     SP.VideoPlayerAspectRatio.FOUR_THREE -> "4:3"
                     SP.VideoPlayerAspectRatio.AUTO -> "自动拉伸"
+                    SP.VideoPlayerAspectRatio.FILL -> "填充"
+                    SP.VideoPlayerAspectRatio.TWO_THREE_FIVE -> "2.35:1"
                 },
                 onSelected = {
                     settingsViewModel.videoPlayerAspectRatio =
@@ -43,7 +45,6 @@ fun LeanbackSettingsCategoryVideoPlayer(
                 },
             )
         }
-
 
         item {
             val min = 1000 * 5L
