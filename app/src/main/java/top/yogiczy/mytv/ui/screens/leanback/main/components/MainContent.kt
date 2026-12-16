@@ -68,8 +68,13 @@ fun LeanbackMainContent(
                 SP.VideoPlayerAspectRatio.AUTO -> {
                     configuration.screenHeightDp.toFloat() / configuration.screenWidthDp.toFloat()
                 }
+                SP.VideoPlayerAspectRatio.FILL -> null
+                SP.VideoPlayerAspectRatio.TWO_THREE_FIVE -> 2.35f
             }
-        }
+        },
+        fillScreenProvider = {
+            settingsViewModel.videoPlayerAspectRatio == SP.VideoPlayerAspectRatio.FILL
+        },
     )
     val mainContentState = rememberLeanbackMainContentState(
         videoPlayerState = videoPlayerState,
@@ -285,8 +290,17 @@ fun LeanbackMainContent(
                         .padStart(2, '0')
                 },
                 videoPlayerMetadataProvider = { videoPlayerState.metadata },
-                videoPlayerAspectRatioProvider = { videoPlayerState.aspectRatio },
-                onChangeVideoPlayerAspectRatio = { videoPlayerState.aspectRatio = it },
+                videoPlayerAspectRatioProvider = {
+                    if (videoPlayerState.isFill) -1f else videoPlayerState.aspectRatio
+                },
+                onChangeVideoPlayerAspectRatio = { newRatio ->
+                    if (newRatio < 0f) {
+                        videoPlayerState.isFill = true
+                    } else {
+                        videoPlayerState.isFill = false
+                        videoPlayerState.aspectRatio = newRatio
+                    }
+                },
                 onIptvUrlIdxChange = {
                     mainContentState.changeCurrentIptv(
                         iptv = mainContentState.currentIptv,
