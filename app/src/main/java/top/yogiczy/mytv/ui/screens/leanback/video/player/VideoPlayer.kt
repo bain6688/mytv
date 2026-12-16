@@ -58,7 +58,7 @@ abstract class LeanbackVideoPlayer(
 
     protected fun triggerError(error: PlaybackException?) {
         onErrorListeners.forEach { it(error) }
-        if(error != PlaybackException.LOAD_TIMEOUT) {
+        if (error != PlaybackException.LOAD_TIMEOUT) {
             loadTimeoutJob?.cancel()
             loadTimeoutJob = null
         }
@@ -75,6 +75,7 @@ abstract class LeanbackVideoPlayer(
 
     protected fun triggerPrepared() {
         onPreparedListeners.forEach { it() }
+        currentPosition = -1L
         loadTimeoutJob?.cancel()
         loadTimeoutJob = coroutineScope.launch {
             delay(SP.videoPlayerLoadTimeout)
