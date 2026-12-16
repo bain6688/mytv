@@ -24,9 +24,17 @@ import top.yogiczy.mytv.ui.screens.leanback.video.player.LeanbackVideoPlayer
 class LeanbackVideoPlayerState(
     private val instance: LeanbackVideoPlayer,
     private val defaultAspectRatioProvider: () -> Float? = { null },
+    private val fillScreenProvider: () -> Boolean = { false },
 ) {
     /** 视频宽高比 */
     var aspectRatio by mutableFloatStateOf(16f / 9f)
+
+    /** 原始视频宽高比（用于填充等比放大计算） */
+    var videoAspectRatio by mutableFloatStateOf(16f / 9f)
+        private set
+
+    /** 是否铺满填充 */
+    var isFill by mutableStateOf(false)
 
     /** 错误 */
     var error by mutableStateOf<String?>(null)
@@ -34,9 +42,14 @@ class LeanbackVideoPlayerState(
     /** 元数据 */
     var metadata by mutableStateOf(LeanbackVideoPlayer.Metadata())
 
+    fun refreshAspectRatioMode() {
+        isFill = fillScreenProvider()
+        defaultAspectRatioProvider()?.let { aspectRatio = it }
+    }
+
     fun prepare(url: String) {
         error = null
-        defaultAspectRatioProvider()?.let { aspectRatio = it }
+        refreshAspectRatioMode()
         instance.prepare(url)
     }
 
@@ -70,9 +83,12 @@ class LeanbackVideoPlayerState(
 
     fun initialize() {
         instance.initialize()
+        refreshAspectRatioMode()
         instance.onResolution { width, height ->
+            if (width > 0 && height > 0) {
+                videoAspectRatio = width.toFloat() / height
+            }
             val defaultAspectRatio = defaultAspectRatioProvider()
-
             if (defaultAspectRatio == null) {
                 if (width > 0 && height > 0) aspectRatio = width.toFloat() / height
             } else {
@@ -102,6 +118,7 @@ class LeanbackVideoPlayerState(
 @Composable
 fun rememberLeanbackVideoPlayerState(
     defaultAspectRatioProvider: () -> Float? = { null },
+    fillScreenProvider: () -> Boolean = { false },
 ): LeanbackVideoPlayerState {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -110,6 +127,7 @@ fun rememberLeanbackVideoPlayerState(
         LeanbackVideoPlayerState(
             LeanbackMedia3VideoPlayer(context, coroutineScope),
             defaultAspectRatioProvider = defaultAspectRatioProvider,
+            fillScreenProvider = fillScreenProvider,
         )
     }
 
