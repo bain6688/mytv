@@ -36,6 +36,7 @@ class LeanbackVideoPlayerState(
 
     fun prepare(url: String) {
         error = null
+        defaultAspectRatioProvider()?.let { aspectRatio = it }
         instance.prepare(url)
     }
 
@@ -83,7 +84,6 @@ class LeanbackVideoPlayerState(
             else null
 
             if (error != null) onErrorListeners.forEach { it.invoke() }
-
         }
         instance.onReady { onReadyListeners.forEach { it.invoke() } }
         instance.onBuffering { if (it) error = null }
